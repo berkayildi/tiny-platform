@@ -1,0 +1,17 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Cluster access
+kubeconfig
+*.kubeconfig
+
+# Secrets
+.env
+
+# OS
+.DS_Store

@@ -1,0 +1,7 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+runcmd:
+  # Traefik is replaced by ingress-nginx in Phase 1
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server --disable traefik --write-kubeconfig-mode 0600
