@@ -1,0 +1,5 @@
+repoURL: https://github.com/berkayildi/tiny-platform.git
+revision: main
+# The bootstrap script sets this from the VM IP
+host: infer-kit.example.com
+issuer: letsencrypt-prod

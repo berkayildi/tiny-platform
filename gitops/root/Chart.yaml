@@ -1,0 +1,4 @@
+apiVersion: v2
+name: root
+description: Argo CD Applications for the platform (app of apps).
+version: 0.1.0

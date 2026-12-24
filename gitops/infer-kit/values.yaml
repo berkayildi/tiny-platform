@@ -1,0 +1,13 @@
+image:
+  repository: ghcr.io/berkayildi/infer-kit
+  # Tag sha-b942937
+  digest: sha256:5c6521a436134bdc92e1e1df4e9e32f57bda8691afc87feb21bab50cb78f2509
+host: infer-kit.example.com
+issuer: letsencrypt-prod
+rateLimit:
+  average: 20
+  burst: 40
+# Open requests; total x 10 MB uploads must stay below the 256Mi /tmp limit
+maxInFlight:
+  total: 20
+  perClient: 8

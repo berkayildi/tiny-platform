@@ -1,0 +1,11 @@
+# The UI stays private: use kubectl port-forward
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0
+configs:
+  params:
+    # TLS ends at the port-forward, which is already encrypted
+    server.insecure: true
