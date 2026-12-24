@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phase 0 is done. Phase 1 code is ready for a live test.
+- Status: Phases 0 and 1 are done. The VM is off between tests.
 
 ---
 
@@ -54,6 +54,19 @@ make down      # delete every resource
 | `gitops/root/`        | One Argo CD Application for each part of the platform          |
 | `gitops/cert-issuers/`| Let's Encrypt production and staging issuers                   |
 | `gitops/infer-kit/`   | Deployment, HPA, Service, Ingress and rate limit               |
+
+![Argo CD shows 5 healthy and synced Applications](docs/img/argo-cd-applications.png)
+
+![The infer-kit resource tree in Argo CD](docs/img/argo-cd-infer-kit.png)
+
+Live test on 2026-12-25:
+
+- All 5 Applications were synced and healthy about 3 minutes after the bootstrap started.
+- `/predict` labelled the forged sample `forged` over HTTPS with a trusted certificate.
+- A burst of 150 requests gave 40 `200` and 110 `429` responses.
+- Argo CD restored a deleted Service in about 1 second.
+
+Notes:
 
 - The host name is `infer-kit.<ip>.sslip.io`. The bootstrap script sets it, so no IP address is in git.
 - `make bootstrap REVISION=<branch>` deploys a pushed branch.
