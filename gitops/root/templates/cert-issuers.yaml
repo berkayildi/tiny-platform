@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-issuers
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL }}
+    path: gitops/cert-issuers
+    targetRevision: {{ .Values.revision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  {{- include "root.syncPolicy" . | nindent 2 }}

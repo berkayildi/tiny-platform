@@ -1,0 +1,4 @@
+apiVersion: v2
+name: infer-kit
+description: The infer-kit forged ID detector behind a public HTTPS endpoint.
+version: 0.1.0

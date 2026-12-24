@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: infer-kit
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL }}
+    path: gitops/infer-kit
+    targetRevision: {{ .Values.revision | quote }}
+    helm:
+      valuesObject:
+        host: {{ .Values.host }}
+        issuer: {{ .Values.issuer }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: infer-kit
+  {{- include "root.syncPolicy" . | nindent 2 }}
