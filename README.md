@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 and 1 are done. The VM is off between tests.
+- Status: Phases 0 and 1 are done. Phase 2 code is ready for a live test. The VM is off between tests.
 
 ---
 
@@ -11,7 +11,8 @@
 
 - Terraform creates 1 Compute Engine VM with k3s, a network, firewall rules and a static IP.
 - The service is the [infer-kit](https://github.com/berkayildi/infer-kit) forged ID detector.
-- Argo CD installs Traefik, cert-manager and the service from `gitops/`.
+- Argo CD installs Traefik, cert-manager, the monitoring stack and the service from `gitops/`.
+- Grafana shows 2 SLOs with their error budgets.
 - The VM costs money while it exists. `make down` deletes it.
 
 ## Phases
@@ -28,7 +29,7 @@
 
 ## Requirements
 
-- Terraform 1.9 or later, kubectl, Helm, jq. `make gitops-check` also needs kubeconform.
+- Terraform 1.9 or later, kubectl, Helm, jq. The checks also need kubeconform, promtool and yq. The load test needs k6.
 - The gcloud CLI, a Google Cloud project with billing, and an SSH key.
 
 ## Quick start
@@ -41,10 +42,12 @@ export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes
 make bootstrap  # install Argo CD, deploy the platform, wait for HTTPS
 make argo-ui    # open the Argo CD UI on localhost:8080
+make grafana-ui # open the SLO dashboard on localhost:3000
+make load-test  # send traffic for 3 minutes
 make down      # delete every resource
 ```
 
-`make tf-check` runs the Terraform checks with no Google Cloud login. `make gitops-check` validates the charts with no cluster.
+`make tf-check` runs the Terraform checks with no Google Cloud login. `make gitops-check` validates the charts with no cluster. `make rules-test` runs unit tests on the SLO rules.
 
 ## GitOps
 
@@ -54,6 +57,7 @@ make down      # delete every resource
 | `gitops/root/`        | One Argo CD Application for each part of the platform          |
 | `gitops/cert-issuers/`| Let's Encrypt production and staging issuers                   |
 | `gitops/infer-kit/`   | Deployment, HPA, Service, Ingress and rate limit               |
+| `gitops/slo/`         | Metric scrapes, SLO recording rules and the Grafana dashboard  |
 
 ![Argo CD shows 5 healthy and synced Applications](docs/img/argo-cd-applications.png)
 
@@ -72,16 +76,29 @@ Notes:
 - `make bootstrap REVISION=<branch>` deploys a pushed branch.
 - `make bootstrap ISSUER=letsencrypt-staging` uses untrusted test certificates, with no production rate limit.
 
+## SLOs
+
+| SLO          | Objective                                     | Measured at | Does not count                |
+| ------------ | --------------------------------------------- | ----------- | ----------------------------- |
+| Availability | 99% of `/predict` requests, no `5xx` or `499` | Traefik     | `429` from the request limits |
+| Latency      | 95% of `/predict` requests under 1 s          | The service | Client network time           |
+
+- The window is 1 day, because the VM runs only for tests. A production service uses 28 or 30 days.
+- Availability uses the ingress metrics, because a dead pod cannot report its own errors.
+
 ## Security
 
 - SSH and the Kubernetes API accept only `admin_cidr`.
 - Only ports 80 and 443 are public.
-- Only `/predict` and `/health` are public, with request limits per client IP. The Argo CD UI and `/metrics` are private.
+- Only `/predict` and `/health` are public, with request limits per client IP. The Argo CD UI, Grafana and `/metrics` are private.
+- The bootstrap script creates a random Grafana password in the cluster.
 - The image is pinned by digest.
 - State, tfvars and kubeconfig are git-ignored.
 
 ## Limits
 
+- The availability SLO does not count `429`, also when the shared limit of 20 open requests rejects a client. The dashboard shows `429` separately.
+- The latency SLO misses requests that a new pod answers before its first scrape, because infer-kit creates the series on the first request.
 - Single node, so no high availability.
 
 ## Licence

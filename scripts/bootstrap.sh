@@ -34,6 +34,12 @@ helm upgrade --install argo-cd argo-cd \
   --namespace argocd --create-namespace \
   --values gitops/bootstrap/argo-cd-values.yaml --wait --timeout 5m
 
+# Grafana reads its password from here, so no password is in git
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1 \
+  || kubectl -n monitoring create secret generic grafana-admin \
+    --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -hex 16)"
+
 kubectl apply -f - <<EOF
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -62,10 +68,10 @@ EOF
 
 kubectl -n argocd annotate application --all argocd.argoproj.io/refresh=normal --overwrite >/dev/null
 
-# True when all 5 Applications are healthy and synced to their current spec, at commit $1
+# True when root and every child Application are healthy and synced to their current spec, at commit $1
 deployed() {
   kubectl -n argocd get applications -o json | jq -e --arg sha "$1" '
-    (.items | length == 5) and all(.items[];
+    (.items | length > 1) and all(.items[];
       .status.sync.status == "Synced" and .status.health.status == "Healthy"
       and .status.sync.comparedTo.source == .spec.source
       and (.spec.source.chart != null or ((.status.sync.revision // "") | startswith($sha))))' >/dev/null

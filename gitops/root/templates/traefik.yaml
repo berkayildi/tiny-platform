@@ -25,6 +25,10 @@ spec:
                   to: websecure
                   scheme: https
                   permanent: true
+        # Router metrics feed the availability SLO
+        metrics:
+          prometheus:
+            addRoutersLabels: true
         resources:
           requests:
             cpu: 50m

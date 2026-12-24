@@ -1,0 +1,49 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: 1% 502 and 1% 499 overspend the 99% budget, and 429 does not count
+    interval: 1m
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="200"}
+        values: 0+98x60
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="502"}
+        values: 0+1x60
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="499"}
+        values: 0+1x60
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="429"}
+        values: 0+500x60
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-health@kubernetes", code="502"}
+        values: 0+500x60
+    promql_expr_test:
+      - expr: round(slo:error_ratio:rate5m, 0.0001)
+        eval_time: 1h
+        exp_samples:
+          - labels: '{slo="availability"}'
+            value: 0.02
+      - expr: round(slo:error_budget_remaining:ratio, 0.0001)
+        eval_time: 1h
+        exp_samples:
+          - labels: '{slo="availability"}'
+            value: -1
+  - name: 1% slow requests use a fifth of the 95% budget
+    interval: 1m
+    input_series:
+      - series: infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}
+        values: 0+99x60
+      - series: infer_request_latency_seconds_count{endpoint="/predict"}
+        values: 0+100x60
+    promql_expr_test:
+      - expr: round(slo:error_budget_remaining:ratio, 0.0001)
+        eval_time: 1h
+        exp_samples:
+          - labels: '{slo="latency"}'
+            value: 0.8
+  - name: No traffic gives no ratio
+    interval: 1m
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="200"}
+        values: 5x60
+    promql_expr_test:
+      - expr: slo:error_ratio:rate5m
+        eval_time: 1h
+        exp_samples: []
