@@ -2,13 +2,19 @@ terraform {
   required_version = ">= 1.9"
 
   required_providers {
-    hcloud = {
-      source  = "hetznercloud/hcloud"
-      version = "~> 1.49"
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.13"
     }
   }
 }
 
-provider "hcloud" {
-  token = var.hcloud_token
+provider "google" {
+  project = var.project_id
+  region  = var.region
+  zone    = var.zone
 }

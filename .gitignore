@@ -8,7 +8,9 @@ crash.log
 
 # Cluster access
 kubeconfig
+kubeconfig.*
 *.kubeconfig
+*.kubeconfig.*
 
 # Secrets
 .env

@@ -1,6 +1,6 @@
 # tiny-platform
 
-> A single-node k3s platform on Hetzner Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
+> A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Status: Phase 0 code is ready. No cloud resources exist yet.
 
@@ -8,9 +8,9 @@
 
 ## Summary
 
-- Terraform creates 1 Hetzner VM with k3s, a firewall and an SSH key.
+- Terraform creates 1 Compute Engine VM with k3s, a network, firewall rules and a static IP.
 - The service is the [infer-kit](https://github.com/berkayildi/infer-kit) forged ID detector.
-- Cost target: about 8 to 10 EUR for 1 month. `make down` deletes everything.
+- The VM costs money while it exists. `make down` deletes it.
 
 ## Phases
 
@@ -27,20 +27,20 @@
 ## Requirements
 
 - Terraform 1.9 or later, kubectl, Helm.
-- A Hetzner Cloud API token and an SSH key.
+- The gcloud CLI, a Google Cloud project with billing, and an SSH key.
 
 ## Quick start
 
 ```bash
-export TF_VAR_hcloud_token=...
-cp infra/terraform/terraform.tfvars.example infra/terraform/terraform.tfvars  # set admin_cidr to your IP
+gcloud auth application-default login
+cp infra/terraform/terraform.tfvars.example infra/terraform/terraform.tfvars  # set project_id and admin_cidr
 make up        # create the VM, install k3s, write ./kubeconfig
 export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes
 make down      # delete every resource
 ```
 
-`make tf-check` runs the Terraform checks offline, with no token.
+`make tf-check` runs the Terraform checks with no Google Cloud login.
 
 ## Security
 
