@@ -1,0 +1,88 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: infer-kit-slo
+spec:
+  groups:
+    - name: infer-kit-slo
+      rules:
+        - record: slo:objective:ratio
+          expr: vector(0.99)
+          labels:
+            slo: availability
+        - record: slo:objective:ratio
+          expr: vector(0.95)
+          labels:
+            slo: latency
+        # Bad = 5xx, or 499 when the client gave up; 429 from the request limits does not count
+        - record: slo:error_ratio:rate5m
+          expr: |
+            (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code=~"499|5.."}[5m])) or vector(0))
+            / (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[5m])) > 0)
+          labels:
+            slo: availability
+        # Bad = slower than 1 s in the service, so the client network does not count
+        - record: slo:error_ratio:rate5m
+          expr: |
+            1 - sum(rate(infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}[5m]))
+            / (sum(rate(infer_request_latency_seconds_count{endpoint="/predict"}[5m])) > 0)
+          labels:
+            slo: latency
+        # Bad = 5xx, or 499 when the client gave up; 429 from the request limits does not count
+        - record: slo:error_ratio:rate30m
+          expr: |
+            (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code=~"499|5.."}[30m])) or vector(0))
+            / (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[30m])) > 0)
+          labels:
+            slo: availability
+        # Bad = slower than 1 s in the service, so the client network does not count
+        - record: slo:error_ratio:rate30m
+          expr: |
+            1 - sum(rate(infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}[30m]))
+            / (sum(rate(infer_request_latency_seconds_count{endpoint="/predict"}[30m])) > 0)
+          labels:
+            slo: latency
+        # Bad = 5xx, or 499 when the client gave up; 429 from the request limits does not count
+        - record: slo:error_ratio:rate1h
+          expr: |
+            (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code=~"499|5.."}[1h])) or vector(0))
+            / (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[1h])) > 0)
+          labels:
+            slo: availability
+        # Bad = slower than 1 s in the service, so the client network does not count
+        - record: slo:error_ratio:rate1h
+          expr: |
+            1 - sum(rate(infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}[1h]))
+            / (sum(rate(infer_request_latency_seconds_count{endpoint="/predict"}[1h])) > 0)
+          labels:
+            slo: latency
+        # Bad = 5xx, or 499 when the client gave up; 429 from the request limits does not count
+        - record: slo:error_ratio:rate6h
+          expr: |
+            (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code=~"499|5.."}[6h])) or vector(0))
+            / (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[6h])) > 0)
+          labels:
+            slo: availability
+        # Bad = slower than 1 s in the service, so the client network does not count
+        - record: slo:error_ratio:rate6h
+          expr: |
+            1 - sum(rate(infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}[6h]))
+            / (sum(rate(infer_request_latency_seconds_count{endpoint="/predict"}[6h])) > 0)
+          labels:
+            slo: latency
+        # Bad = 5xx, or 499 when the client gave up; 429 from the request limits does not count
+        - record: slo:error_ratio:rate1d
+          expr: |
+            (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code=~"499|5.."}[1d])) or vector(0))
+            / (sum(rate(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[1d])) > 0)
+          labels:
+            slo: availability
+        # Bad = slower than 1 s in the service, so the client network does not count
+        - record: slo:error_ratio:rate1d
+          expr: |
+            1 - sum(rate(infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}[1d]))
+            / (sum(rate(infer_request_latency_seconds_count{endpoint="/predict"}[1d])) > 0)
+          labels:
+            slo: latency
+        - record: slo:error_budget_remaining:ratio
+          expr: 1 - slo:error_ratio:rate1d / on (slo) (1 - slo:objective:ratio)

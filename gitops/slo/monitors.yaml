@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: infer-kit
+spec:
+  namespaceSelector:
+    matchNames: [infer-kit]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: infer-kit
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      # Keeps the endpoint label of the app, which holds the request path
+      honorLabels: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: traefik
+spec:
+  namespaceSelector:
+    matchNames: [traefik]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  podMetricsEndpoints:
+    - port: metrics

@@ -1,6 +1,8 @@
-.PHONY: tf-init tf-check gitops-check up bootstrap argo-ui down kubeconfig
+.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui load-test down kubeconfig
 
+SHELL := /bin/bash
 TF := infra/terraform
+SAMPLE := https://raw.githubusercontent.com/berkayildi/infer-kit/b942937c256e187d2870656378719073e40fd8ba/loadtest/samples/forged.jpg
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 tf-init:
@@ -18,8 +20,15 @@ gitops-check:
 	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
 		&& helm template gitops/root > "$$out/root.yaml" \
 		&& helm template infer-kit gitops/infer-kit --namespace infer-kit > "$$out/infer-kit.yaml" \
+		&& kubectl kustomize gitops/slo > "$$out/slo.yaml" \
 		&& kubeconform -strict -summary -kubernetes-version 1.36.0 -schema-location default \
 			-schema-location '$(CRD_SCHEMAS)' "$$out" gitops/cert-issuers
+
+# Unit tests for the SLO recording rules
+rules-test:
+	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
+		&& yq .spec gitops/slo/rules.yaml > "$$out/rules.yaml" && cp gitops/slo/rules.test.yaml "$$out" \
+		&& promtool check rules "$$out/rules.yaml" && promtool test rules "$$out/rules.test.yaml"
 
 up: tf-init
 	terraform -chdir=$(TF) apply
@@ -33,6 +42,20 @@ argo-ui:
 	@echo "http://localhost:8080 user: admin, password:"
 	@KUBECONFIG=kubeconfig kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 	KUBECONFIG=kubeconfig kubectl -n argocd port-forward svc/argo-cd-argocd-server 8080:80
+
+grafana-ui:
+	@echo "http://localhost:3000/d/infer-kit-slo user: admin, password:"
+	@KUBECONFIG=kubeconfig kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
+	KUBECONFIG=kubeconfig kubectl -n monitoring port-forward svc/grafana 3000:80
+
+# Sends a forged ID sample from the infer-kit repo to the public endpoint
+load-test:
+	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
+		&& curl -fsSLo "$$out/forged.jpg" $(SAMPLE) \
+		&& ingress=$$(KUBECONFIG=kubeconfig kubectl -n infer-kit get ingress infer-kit -o json) \
+		&& host=$$(jq -er '.spec.rules[0].host' <<<"$$ingress") \
+		&& insecure=$$(jq '.metadata.annotations["cert-manager.io/cluster-issuer"] == "letsencrypt-staging"' <<<"$$ingress") \
+		&& k6 run -e IMAGE="$$out/forged.jpg" -e HOST="$$host" -e INSECURE="$$insecure" loadtest/predict.js
 
 down:
 	terraform -chdir=$(TF) destroy
