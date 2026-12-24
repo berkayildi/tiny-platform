@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 and 1 are done. Phase 2 code is ready for a live test. The VM is off between tests.
+- Status: Phases 0, 1 and 2 are done. The VM is off between tests.
 
 ---
 
@@ -85,6 +85,16 @@ Notes:
 
 - The window is 1 day, because the VM runs only for tests. A production service uses 28 or 30 days.
 - Availability uses the ingress metrics, because a dead pod cannot report its own errors.
+
+![The Grafana SLO dashboard during the load test](docs/img/grafana-slo.png)
+
+Live test on 2026-12-25, with 6 users for 3 minutes. All `infer-kit` pods were deleted on purpose after about 80 seconds:
+
+- k6 and Traefik counted the same 1342 requests: 1083 `200`, 233 `503`, 2 `502` and 24 `429`.
+- All 3 new pods were ready about 20 seconds after the delete.
+- Availability fell to 82%, so the test used the 1% error budget about 18 times.
+- Latency missed its objective: 81% of requests were under 1 s. The p95 was 2.4 s on 1 pod and about 1 s on 3 pods.
+- The HPA scaled from 1 to 3 pods in less than 1 minute.
 
 ## Security
 
