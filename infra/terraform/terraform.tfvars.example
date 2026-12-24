@@ -1,2 +1,3 @@
-# Copy to terraform.tfvars. Set the token with: export TF_VAR_hcloud_token=...
+# Copy to terraform.tfvars. Log in with: gcloud auth application-default login
+project_id = "my-gcp-project"
 admin_cidr = "203.0.113.10/32"

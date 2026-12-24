@@ -3,5 +3,6 @@ package_update: true
 packages:
   - curl
 runcmd:
+  # Google Cloud NATs the public IP, so the API certificate needs it as a SAN
   # Traefik is replaced by ingress-nginx in Phase 1
-  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server --disable traefik --write-kubeconfig-mode 0600
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server --disable traefik --tls-san ${public_ip} --write-kubeconfig-mode 0600

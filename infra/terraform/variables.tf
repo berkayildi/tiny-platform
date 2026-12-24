@@ -1,7 +1,6 @@
-variable "hcloud_token" {
-  description = "Hetzner Cloud API token, read from TF_VAR_hcloud_token"
+variable "project_id" {
+  description = "Google Cloud project ID"
   type        = string
-  sensitive   = true
 }
 
 variable "admin_cidr" {
@@ -9,13 +8,13 @@ variable "admin_cidr" {
   type        = string
 
   validation {
-    condition     = can(cidrhost(var.admin_cidr, 0))
-    error_message = "admin_cidr must be a CIDR, for example 203.0.113.10/32."
+    condition     = can(cidrnetmask(var.admin_cidr)) && endswith(var.admin_cidr, "/32")
+    error_message = "admin_cidr must be a single IPv4 address as a /32, for example 203.0.113.10/32."
   }
 }
 
 variable "ssh_public_key_path" {
-  description = "Path to the SSH public key for the root user"
+  description = "Path to the SSH public key for ssh_user"
   type        = string
   default     = "~/.ssh/id_ed25519.pub"
 }
@@ -26,26 +25,49 @@ variable "name" {
   default     = "tiny-platform"
 }
 
-variable "server_type" {
-  description = "4 vCPU and 8 GB RAM. Check the current list with `hcloud server-type list`"
+variable "ssh_user" {
+  description = "Admin user on the node, with sudo"
   type        = string
-  default     = "cx33"
+  default     = "ubuntu"
 }
 
-variable "location" {
-  description = "Hetzner location"
+variable "machine_type" {
+  description = "4 vCPU and 8 GB RAM"
   type        = string
-  default     = "nbg1"
+  default     = "e2-custom-4-8192"
+}
+
+variable "region" {
+  description = "Google Cloud region"
+  type        = string
+  default     = "europe-west1"
+}
+
+variable "zone" {
+  description = "Zone in the region"
+  type        = string
+  default     = "europe-west1-b"
+
+  validation {
+    condition     = startswith(var.zone, "${var.region}-")
+    error_message = "zone must be in the region, for example europe-west1-b in europe-west1."
+  }
+}
+
+variable "disk_size_gb" {
+  description = "Boot disk size in GB"
+  type        = number
+  default     = 40
 }
 
 variable "image" {
   description = "OS image"
   type        = string
-  default     = "ubuntu-24.04"
+  default     = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
 }
 
 variable "k3s_version" {
   description = "Pinned k3s release, so a rebuild gives the same cluster"
   type        = string
-  default     = "v1.33.5+k3s1"
+  default     = "v1.36.8+k3s1"
 }

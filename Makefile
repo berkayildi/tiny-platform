@@ -5,7 +5,7 @@ TF := infra/terraform
 tf-init:
 	terraform -chdir=$(TF) init
 
-# Offline checks, no Hetzner token needed
+# Offline checks, no Google Cloud login needed
 tf-check:
 	terraform -chdir=$(TF) fmt -check -recursive
 	terraform -chdir=$(TF) init -backend=false -input=false >/dev/null
