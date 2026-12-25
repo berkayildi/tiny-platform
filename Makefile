@@ -1,4 +1,4 @@
-.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui load-test down kubeconfig
+.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui alerts-ui load-test down kubeconfig
 
 SHELL := /bin/bash
 TF := infra/terraform
@@ -24,7 +24,7 @@ gitops-check:
 		&& kubeconform -strict -summary -kubernetes-version 1.36.0 -schema-location default \
 			-schema-location '$(CRD_SCHEMAS)' "$$out" gitops/cert-issuers
 
-# Unit tests for the SLO recording rules
+# Unit tests for the SLO and alert rules
 rules-test:
 	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
 		&& yq .spec gitops/slo/rules.yaml > "$$out/rules.yaml" && cp gitops/slo/rules.test.yaml "$$out" \
@@ -47,6 +47,10 @@ grafana-ui:
 	@echo "http://localhost:3000/d/infer-kit-slo user: admin, password:"
 	@KUBECONFIG=kubeconfig kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
 	KUBECONFIG=kubeconfig kubectl -n monitoring port-forward svc/grafana 3000:80
+
+alerts-ui:
+	@echo "http://localhost:9093"
+	KUBECONFIG=kubeconfig kubectl -n monitoring port-forward svc/monitoring-alertmanager 9093:9093
 
 # Sends a forged ID sample from the infer-kit repo to the public endpoint
 load-test:
