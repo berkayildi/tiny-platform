@@ -1,0 +1,15 @@
+# Holds the dataset cache, the runs and the model registry
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: retrain
+  annotations:
+    # The volume stays Pending until the first workflow uses it
+    argocd.argoproj.io/ignore-healthcheck: "true"
+    # A removed Application must not delete the registered models
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

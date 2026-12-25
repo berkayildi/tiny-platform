@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 to 4 are done. The VM is off between tests.
+- Status: Phases 0 to 5 are done. The VM is off between tests.
 
 ---
 
@@ -14,6 +14,7 @@
 - Argo CD installs Traefik, cert-manager, the monitoring stack and the service from `gitops/`.
 - Grafana shows 2 SLOs with their error budgets.
 - Alertmanager sends 7 alerts by email when they fire and when they resolve. Each email links to a [runbook](docs/runbooks/).
+- Argo Workflows retrains the model. A quality gate decides if the new model is registered.
 - The VM costs money while it exists. `make down` deletes it.
 
 ## Phases
@@ -48,11 +49,13 @@ make argo-ui    # open the Argo CD UI on localhost:8080
 make grafana-ui # open the SLO dashboard on localhost:3000
 make alerts-ui  # open Alertmanager on localhost:9093
 make load-test  # send traffic for 3 minutes
+make retrain    # fine-tune the model and run the quality gate
+make workflows-ui # open the Argo Workflows UI on localhost:2746
 make ssh        # open a shell on the node
 make down      # delete every resource
 ```
 
-`make tf-check` runs the Terraform checks with no Google Cloud login. `make gitops-check` validates the charts with no cluster. `make rules-test` runs unit tests on the SLO and alert rules.
+`make tf-check` runs the Terraform checks with no Google Cloud login. `make gitops-check` validates the charts with no cluster. `make rules-test` runs unit tests on the SLO and alert rules. `make ml-test` runs unit tests on the pipeline scripts.
 
 ## GitOps
 
@@ -63,6 +66,7 @@ make down      # delete every resource
 | `gitops/cert-issuers/`| Let's Encrypt production and staging issuers                   |
 | `gitops/infer-kit/`   | Deployment, HPA, Service, Ingress and rate limit               |
 | `gitops/slo/`         | Metric scrapes, SLO and alert rules, and the Grafana dashboard |
+| `gitops/ml/`          | The retrain pipeline, its scripts, volume and permissions      |
 
 ![Argo CD shows 5 healthy and synced Applications](docs/img/argo-cd-applications.png)
 
@@ -143,6 +147,38 @@ Live test on 2026-12-25:
 
 The [postmortem](docs/postmortems/2026-12-25-full-disk.md) of the full disk drill has the timeline, the root cause and 4 action items.
 
+## ML workflow
+
+`make retrain` starts 5 steps. A failed step stops the pipeline:
+
+| Step       | Work                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| `fetch`    | Download the SIDTD dataset and the infer-kit training code once, and check their sha256   |
+| `train`    | Fine-tune the champion model on the train split                                          |
+| `evaluate` | Score the new model and the champion on the same 213 test images                         |
+| `gate`     | Stop if accuracy is below 0.97, ROC AUC is below 0.99, or either is more than 0.01 below the champion |
+| `register` | Copy the model to the registry volume and make it the champion                           |
+
+- The first champion is the model in the infer-kit image. The registry keeps the last 3 versions.
+- The steps use the serving image, so training and serving use the same preprocessing code.
+- `make retrain EPOCHS=1 LR=0.1` gives a bad model on purpose, and the gate stops it.
+- One epoch takes about 12.5 minutes on the VM. The pipeline stops after 3 hours, so use at most 12 epochs.
+- The dataset server does not send its intermediate certificate, so `gitops/ml/scripts/` holds a copy.
+- The dataset is [SIDTD](https://github.com/Oriolrt/SIDTD_Dataset), CC BY-SA 2.5. It has only synthetic documents.
+
+Results of the live test on 2026-12-25, 1 epoch for each run:
+
+| Run              | Learning rate | Accuracy | ROC AUC | Gate   | Champion after the run | Duration     |
+| ---------------- | ------------- | -------- | ------- | ------ | ---------------------- | ------------ |
+| Released model   | -             | 0.972    | 0.9998  | -      | Released model         | -            |
+| Good run         | 1e-5          | 0.986    | 0.9999  | Passed | Good run               | 19 min 25 s  |
+| Bad run          | 0.1           | 0.531    | 0.482   | Failed | Good run               | 15 min 17 s  |
+
+- The good run made 3 errors on the 213 test images. The released model made 6. The set is small, so this does not prove a better model.
+- The service returned HTTP 200 on all 47 health checks during the 2 runs. The slowest answer took 0.4 seconds.
+- Node memory reached 5.9 GiB of 8 GiB.
+- The first run failed in `fetch` because of the missing certificate. The later steps did not start.
+
 ## Security
 
 - SSH and the Kubernetes API accept only `admin_cidr`.
@@ -150,6 +186,8 @@ The [postmortem](docs/postmortems/2026-12-25-full-disk.md) of the full disk dril
 - Only `/predict` and `/health` are public, with request limits per client IP. The Argo CD UI, Grafana and `/metrics` are private.
 - The bootstrap script creates a random Grafana password in the cluster.
 - The alert address and the SMTP password are in `.env` and in the cluster, not in git.
+- The Argo Workflows UI has no login. It is private, a NetworkPolicy blocks other pods, and its rights stop at the `ml` namespace. That namespace rejects privileged and `hostPath` pods.
+- The pipeline pods can only report step results to the Kubernetes API.
 - The image is pinned by digest.
 - State, tfvars and kubeconfig are git-ignored.
 
@@ -157,6 +195,8 @@ The [postmortem](docs/postmortems/2026-12-25-full-disk.md) of the full disk dril
 
 - The availability SLO does not count `429`, also when the shared limit of 20 open requests rejects a client. The dashboard shows `429` separately.
 - The latency SLO misses requests that a new pod answers before its first scrape, because infer-kit creates the series on the first request.
+- A registered model does not go to the live service. That needs a new infer-kit image and a commit with its digest.
+- The pipeline trains on the same data each time, so it shows the process and not a better model.
 - Single node, so no high availability. When the VM or Prometheus is down, no alert can fire.
 
 ## Licence

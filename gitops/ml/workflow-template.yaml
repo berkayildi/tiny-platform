@@ -1,0 +1,142 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: retrain
+spec:
+  entrypoint: retrain
+  serviceAccountName: retrain
+  # All runs write to one registry, so only one runs at a time
+  synchronization:
+    mutexes:
+      - name: retrain
+  activeDeadlineSeconds: 10800
+  ttlStrategy:
+    secondsAfterCompletion: 86400
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  arguments:
+    parameters:
+      - name: epochs
+        value: "1"
+      - name: learning-rate
+        value: "1e-5"
+      # The floors are about the scores of the released model, so small drops cannot add up
+      - name: min-accuracy
+        value: "0.97"
+      - name: min-auc
+        value: "0.99"
+      # How much worse than the champion a candidate can be
+      - name: max-drop
+        value: "0.01"
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: retrain
+    - name: scripts
+      configMap:
+        name: retrain-scripts
+    - name: tmp
+      emptyDir: {}
+  templates:
+    - name: retrain
+      dag:
+        tasks:
+          - name: fetch
+            template: step
+            arguments:
+              parameters:
+                - name: command
+                  value: >-
+                    python /scripts/fetch.py /data/runs/{{workflow.name}}
+                    https://datasets.cvc.uab.es/SIDTD/templates.zip
+                    e21a1c8bb85a184137faac160641f67bfe39b96b50ce1f645626e10a35567c0f
+                    /data/cache/templates.zip
+                    https://raw.githubusercontent.com/berkayildi/infer-kit/b942937c256e187d2870656378719073e40fd8ba/scripts/train_sidtd.py
+                    fcfffe8f0e2e69204e0dcd9e07a0fb24690205bdd152c518a3111fa309330e4f
+                    /data/cache/train_sidtd.py
+          - name: train
+            template: step
+            depends: fetch
+            arguments:
+              parameters:
+                - name: command
+                  value: >-
+                    python /data/runs/{{workflow.name}}/train.py
+                    --zip /data/cache/templates.zip
+                    --registry /data/registry
+                    --out /data/runs/{{workflow.name}}/candidate.pt
+                    --epochs {{workflow.parameters.epochs}}
+                    --lr {{workflow.parameters.learning-rate}}
+          - name: evaluate
+            template: step
+            depends: train
+            arguments:
+              parameters:
+                - name: command
+                  value: >-
+                    python /data/runs/{{workflow.name}}/evaluate.py
+                    --zip /data/cache/templates.zip
+                    --candidate /data/runs/{{workflow.name}}/candidate.pt
+                    --registry /data/registry
+                    --out /data/runs/{{workflow.name}}/evaluation.json
+          - name: gate
+            template: step
+            depends: evaluate
+            arguments:
+              parameters:
+                - name: command
+                  value: >-
+                    python /data/runs/{{workflow.name}}/gate.py
+                    /data/runs/{{workflow.name}}/evaluation.json
+                    --min-accuracy {{workflow.parameters.min-accuracy}}
+                    --min-auc {{workflow.parameters.min-auc}}
+                    --max-drop {{workflow.parameters.max-drop}}
+          - name: register
+            template: step
+            depends: gate
+            arguments:
+              parameters:
+                - name: command
+                  value: >-
+                    python /data/runs/{{workflow.name}}/registry.py
+                    /data/runs/{{workflow.name}} /data/registry {{workflow.name}}
+    - name: step
+      inputs:
+        parameters:
+          - name: command
+      container:
+        # The image that serves the model, so training and serving use the same code
+        image: ghcr.io/berkayildi/infer-kit@sha256:5c6521a436134bdc92e1e1df4e9e32f57bda8691afc87feb21bab50cb78f2509
+        # exec gives the exit code and the signals to the script
+        command: [sh, -c, 'exec $0']
+        args: ["{{inputs.parameters.command}}"]
+        env:
+          - name: PYTHONPATH
+            value: /data/cache
+          - name: OMP_NUM_THREADS
+            value: "3"
+        resources:
+          # The low CPU request lets the service win when the node is busy
+          requests:
+            cpu: 100m
+            memory: 1536Mi
+          limits:
+            cpu: "3"
+            memory: 2560Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+          - name: data
+            mountPath: /data
+          - name: scripts
+            mountPath: /scripts
+          - name: tmp
+            mountPath: /tmp
