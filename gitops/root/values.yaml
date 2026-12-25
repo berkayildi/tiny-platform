@@ -3,3 +3,5 @@ revision: main
 # The bootstrap script sets this from the VM IP
 host: infer-kit.example.com
 issuer: letsencrypt-prod
+# The bootstrap script sets this from ALERT_EMAIL
+alertEmail: alerts@example.com

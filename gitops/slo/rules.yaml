@@ -86,3 +86,92 @@ spec:
             slo: latency
         - record: slo:error_budget_remaining:ratio
           expr: 1 - slo:error_ratio:rate1d / on (slo) (1 - slo:objective:ratio)
+        - record: slo:requests:increase1h
+          expr: sum(increase(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[1h]))
+          labels:
+            slo: availability
+        - record: slo:requests:increase1h
+          expr: sum(increase(infer_request_latency_seconds_count{endpoint="/predict"}[1h]))
+          labels:
+            slo: latency
+        - record: slo:requests:increase6h
+          expr: sum(increase(traefik_router_requests_total{router=~"(websecure-)?infer-kit-.*-predict@kubernetes", code!="429"}[6h]))
+          labels:
+            slo: availability
+        - record: slo:requests:increase6h
+          expr: sum(increase(infer_request_latency_seconds_count{endpoint="/predict"}[6h]))
+          labels:
+            slo: latency
+    - name: infer-kit-slo-alerts
+      rules:
+        # Both alerts need 50 requests, so one bad request in a quiet hour does not fire
+        # 6x for 1 h spends 25% of the 1 day budget; the 5m window resolves the alert fast
+        - alert: SLOBurnRateFast
+          expr: |
+            slo:error_ratio:rate1h > on (slo) (6 * (1 - slo:objective:ratio))
+            and on (slo) slo:error_ratio:rate5m > on (slo) (6 * (1 - slo:objective:ratio))
+            and on (slo) slo:requests:increase1h >= 50
+          for: 1m
+          labels:
+            severity: critical
+            notify: email
+          annotations:
+            summary: The {{ $labels.slo }} SLO of infer-kit spends its error budget 6 times too fast
+            description: "{{ $value | humanizePercentage }} of /predict requests were bad in the last hour."
+        # 2x for 6 h spends 50% of the 1 day budget
+        - alert: SLOBurnRateSlow
+          expr: |
+            slo:error_ratio:rate6h > on (slo) (2 * (1 - slo:objective:ratio))
+            and on (slo) slo:error_ratio:rate30m > on (slo) (2 * (1 - slo:objective:ratio))
+            and on (slo) slo:requests:increase6h >= 50
+          for: 5m
+          labels:
+            severity: warning
+            notify: email
+          annotations:
+            summary: The {{ $labels.slo }} SLO of infer-kit spends its error budget 2 times too fast
+            description: "{{ $value | humanizePercentage }} of /predict requests were bad in the last 6 hours."
+    - name: platform-alerts
+      rules:
+        # The burn alerts are blind without these metrics
+        - alert: MetricsMissing
+          expr: |
+            label_replace(absent(up{job="monitoring/traefik"} == 1), "target", "traefik", "", "") or
+            label_replace(absent(up{job="monitoring/infer-kit"} == 1), "target", "infer-kit", "", "") or
+            label_replace(absent(up{job="node-exporter"} == 1), "target", "node-exporter", "", "") or
+            label_replace(absent(up{job="kube-state-metrics"} == 1), "target", "kube-state-metrics", "", "")
+          for: 5m
+          labels:
+            severity: critical
+            notify: email
+          annotations:
+            summary: Prometheus gets no metrics from {{ $labels.target }}
+        # Not increase(), because a node reboot also gives kube-state-metrics a new instance label
+        - alert: PodRestarted
+          expr: |
+            max by (namespace, pod, container) (
+              max by (namespace, pod, container, uid) (max_over_time(kube_pod_container_status_restarts_total[10m]))
+              - min by (namespace, pod, container, uid) (min_over_time(kube_pod_container_status_restarts_total[10m]))
+            ) > 0
+          labels:
+            severity: warning
+            notify: email
+          annotations:
+            summary: Container {{ $labels.container }} restarted in {{ $labels.namespace }}/{{ $labels.pod }}
+        # Fires before the kubelet evicts pods
+        - alert: NodeDiskLow
+          expr: node_filesystem_avail_bytes{mountpoint="/", fstype!=""} / node_filesystem_size_bytes{mountpoint="/", fstype!=""} < 0.2
+          for: 2m
+          labels:
+            severity: warning
+            notify: email
+          annotations:
+            summary: The root disk of {{ $labels.instance }} has {{ $value | humanizePercentage }} free space
+        - alert: NodeMemoryLow
+          expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+          for: 2m
+          labels:
+            severity: warning
+            notify: email
+          annotations:
+            summary: Node {{ $labels.instance }} has {{ $value | humanizePercentage }} memory available

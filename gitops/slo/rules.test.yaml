@@ -47,3 +47,175 @@ tests:
       - expr: slo:error_ratio:rate5m
         eval_time: 1h
         exp_samples: []
+  - name: 10% 502 fires the fast burn alert, then it resolves when the errors stop
+    interval: 1m
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="200"}
+        values: 0+90x20 1900+100x20
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="502"}
+        values: 0+10x20 200+0x20
+    alert_rule_test:
+      - alertname: SLOBurnRateFast
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              slo: availability
+              severity: critical
+              notify: email
+            exp_annotations:
+              summary: The availability SLO of infer-kit spends its error budget 6 times too fast
+              description: 10% of /predict requests were bad in the last hour.
+      - alertname: SLOBurnRateFast
+        eval_time: 30m
+        exp_alerts: []
+  - name: 15% slow requests fire the slow burn alert only
+    interval: 1m
+    input_series:
+      - series: infer_request_latency_seconds_bucket{endpoint="/predict", le="1.0"}
+        values: 0+85x60
+      - series: infer_request_latency_seconds_count{endpoint="/predict"}
+        values: 0+100x60
+    alert_rule_test:
+      - alertname: SLOBurnRateFast
+        eval_time: 1h
+        exp_alerts: []
+      - alertname: SLOBurnRateSlow
+        eval_time: 1h
+        exp_alerts:
+          - exp_labels:
+              slo: latency
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: The latency SLO of infer-kit spends its error budget 2 times too fast
+              description: 15% of /predict requests were bad in the last 6 hours.
+  - name: A restart fires, then resolves after 10 minutes
+    interval: 1m
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="infer-kit", pod="api-1", container="api"}
+        values: 0x5 1x30
+    alert_rule_test:
+      - alertname: PodRestarted
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: PodRestarted
+        eval_time: 8m
+        exp_alerts:
+          - exp_labels:
+              namespace: infer-kit
+              pod: api-1
+              container: api
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: Container api restarted in infer-kit/api-1
+      - alertname: PodRestarted
+        eval_time: 20m
+        exp_alerts: []
+  - name: Low disk and low memory fire, then resolve
+    interval: 1m
+    input_series:
+      - series: node_filesystem_avail_bytes{instance="node", mountpoint="/", fstype="ext4"}
+        values: 10x10 50x10
+      - series: node_filesystem_size_bytes{instance="node", mountpoint="/", fstype="ext4"}
+        values: 100x21
+      - series: node_memory_MemAvailable_bytes{instance="node"}
+        values: 5x10 50x10
+      - series: node_memory_MemTotal_bytes{instance="node"}
+        values: 100x21
+    alert_rule_test:
+      - alertname: NodeDiskLow
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              instance: node
+              mountpoint: /
+              fstype: ext4
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: The root disk of node has 10% free space
+      - alertname: NodeDiskLow
+        eval_time: 15m
+        exp_alerts: []
+      - alertname: NodeMemoryLow
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              instance: node
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: Node node has 5% memory available
+      - alertname: NodeMemoryLow
+        eval_time: 15m
+        exp_alerts: []
+  - name: One bad request in a quiet hour does not fire
+    interval: 1m
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="200"}
+        values: 0+1x10
+      - series: traefik_router_requests_total{router="websecure-infer-kit-infer-kit-host-predict@kubernetes", code="499"}
+        values: 0+1x10
+    alert_rule_test:
+      - alertname: SLOBurnRateFast
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: SLOBurnRateSlow
+        eval_time: 10m
+        exp_alerts: []
+  - name: A restart fires when kube-state-metrics also gets a new instance
+    interval: 1m
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="infer-kit", pod="api-1", container="api", instance="old"}
+        values: 0x5 stale
+      - series: kube_pod_container_status_restarts_total{namespace="infer-kit", pod="api-1", container="api", instance="new"}
+        values: _x7 1x20
+    alert_rule_test:
+      - alertname: PodRestarted
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels:
+              namespace: infer-kit
+              pod: api-1
+              container: api
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: Container api restarted in infer-kit/api-1
+  - name: A down target and an absent target fire
+    interval: 1m
+    input_series:
+      - series: up{job="monitoring/traefik"}
+        values: 0x10
+      - series: up{job="node-exporter"}
+        values: 1x10
+      - series: up{job="kube-state-metrics"}
+        values: 1x10
+    alert_rule_test:
+      - alertname: MetricsMissing
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              target: traefik
+              severity: critical
+              notify: email
+            exp_annotations:
+              summary: Prometheus gets no metrics from traefik
+          - exp_labels:
+              target: infer-kit
+              severity: critical
+              notify: email
+            exp_annotations:
+              summary: Prometheus gets no metrics from infer-kit
+  - name: A recreated StatefulSet pod with a new uid does not fire
+    interval: 1m
+    input_series:
+      - series: kube_pod_container_status_restarts_total{namespace="monitoring", pod="db-0", container="db", uid="old"}
+        values: 3x5 stale
+      - series: kube_pod_container_status_restarts_total{namespace="monitoring", pod="db-0", container="db", uid="new"}
+        values: _x5 0x20
+    alert_rule_test:
+      - alertname: PodRestarted
+        eval_time: 8m
+        exp_alerts: []

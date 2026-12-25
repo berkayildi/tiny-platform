@@ -26,6 +26,28 @@ if ! resolve >/dev/null; then
   exit 1
 fi
 
+# Prints variable $1 from .env, without quotes and spaces
+from_env_file() {
+  [[ -f .env ]] || return 0
+  sed -n "s/^$1=//p" .env | tr -d "\"' \r"
+}
+
+# The environment wins over .env
+ALERT_EMAIL="${ALERT_EMAIL:-$(from_env_file ALERT_EMAIL)}"
+SMTP_PASSWORD="${SMTP_PASSWORD:-$(from_env_file SMTP_PASSWORD)}"
+# Google shows the app password in 4 groups with spaces
+SMTP_PASSWORD="${SMTP_PASSWORD// /}"
+if [[ ! "$ALERT_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ || ! "$SMTP_PASSWORD" =~ ^[a-z]{16}$ ]]; then
+  echo "set ALERT_EMAIL and SMTP_PASSWORD, a 16-letter Google app password, in the environment or in .env" >&2
+  exit 1
+fi
+# Logs in and sends no mail; stdin keeps the password out of the process list
+if ! curl -sS -o /dev/null --max-time 15 -X NOOP --config - smtps://smtp.gmail.com:465 \
+  <<<"user = \"$ALERT_EMAIL:$SMTP_PASSWORD\""; then
+  echo "Gmail did not accept ALERT_EMAIL and SMTP_PASSWORD" >&2
+  exit 1
+fi
+
 ip="$(terraform -chdir=infra/terraform output -raw ipv4)"
 host="infer-kit.${ip//./-}.sslip.io"
 
@@ -39,6 +61,12 @@ kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f 
 kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1 \
   || kubectl -n monitoring create secret generic grafana-admin \
     --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -hex 16)"
+
+# Alertmanager reads the SMTP password from here; stdin keeps it out of the process list
+printf %s "$SMTP_PASSWORD" \
+  | kubectl -n monitoring create secret generic alertmanager-smtp \
+    --from-file=password=/dev/stdin --dry-run=client -o yaml \
+  | kubectl apply -f -
 
 kubectl apply -f - <<EOF
 apiVersion: argoproj.io/v1alpha1
@@ -57,6 +85,7 @@ spec:
         revision: "$REVISION"
         host: "$host"
         issuer: "$ISSUER"
+        alertEmail: "$ALERT_EMAIL"
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
