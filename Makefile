@@ -1,4 +1,4 @@
-.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui alerts-ui load-test ssh drill-oom drill-disk drill-disk-clean down kubeconfig
+.PHONY: tf-init tf-check gitops-check rules-test ml-test up bootstrap argo-ui grafana-ui alerts-ui load-test retrain workflows-ui ssh drill-oom drill-disk drill-disk-clean down kubeconfig
 
 SHELL := /bin/bash
 TF := infra/terraform
@@ -16,11 +16,15 @@ tf-check:
 
 # Renders the charts and validates them against the Kubernetes and CRD schemas
 gitops-check:
+	@diff <(yq .image.digest gitops/infer-kit/values.yaml) \
+		<(yq '.spec.templates[] | select(.name == "step") | .container.image | sub(".*@", "")' gitops/ml/workflow-template.yaml) \
+		|| { echo "the pipeline and the service use different images"; exit 1; }
 	helm lint --quiet gitops/root gitops/infer-kit
 	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
 		&& helm template gitops/root > "$$out/root.yaml" \
 		&& helm template infer-kit gitops/infer-kit --namespace infer-kit > "$$out/infer-kit.yaml" \
 		&& kubectl kustomize gitops/slo > "$$out/slo.yaml" \
+		&& kubectl kustomize gitops/ml > "$$out/ml.yaml" \
 		&& kubeconform -strict -summary -kubernetes-version 1.36.0 -schema-location default \
 			-schema-location '$(CRD_SCHEMAS)' "$$out" gitops/cert-issuers
 
@@ -29,6 +33,10 @@ rules-test:
 	@out=$$(mktemp -d) && trap 'rm -rf "$$out"' EXIT \
 		&& yq .spec gitops/slo/rules.yaml > "$$out/rules.yaml" && cp gitops/slo/rules.test.yaml "$$out" \
 		&& promtool check rules "$$out/rules.yaml" && promtool test rules "$$out/rules.test.yaml"
+
+# Unit tests for the gate, the registry and the download check
+ml-test:
+	python3 -B -m unittest discover -s gitops/ml/scripts
 
 up: tf-init
 	terraform -chdir=$(TF) apply
@@ -60,6 +68,17 @@ load-test:
 		&& host=$$(jq -er '.spec.rules[0].host' <<<"$$ingress") \
 		&& insecure=$$(jq '.metadata.annotations["cert-manager.io/cluster-issuer"] == "letsencrypt-staging"' <<<"$$ingress") \
 		&& k6 run -e IMAGE="$$out/forged.jpg" -e HOST="$$host" -e INSECURE="$$insecure" loadtest/predict.js
+
+# Starts the retrain pipeline; EPOCHS and LR replace the template defaults
+retrain:
+	@jq -n --arg epochs "$(EPOCHS)" --arg lr "$(LR)" \
+		'[{name: "epochs", value: $$epochs}, {name: "learning-rate", value: $$lr} | select(.value != "")]' \
+		| jq '{apiVersion: "argoproj.io/v1alpha1", kind: "Workflow", metadata: {generateName: "retrain-"}, spec: {workflowTemplateRef: {name: "retrain"}, arguments: {parameters: .}}}' \
+		| KUBECONFIG=kubeconfig kubectl -n ml create -f -
+
+workflows-ui:
+	@echo "http://localhost:2746/workflows/ml"
+	KUBECONFIG=kubeconfig kubectl -n ml port-forward svc/argo-workflows-server 2746:2746
 
 ssh:
 	./scripts/node-ssh.sh

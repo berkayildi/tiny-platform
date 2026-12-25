@@ -1,0 +1,90 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-workflows
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-workflows
+    targetRevision: 2.0.23
+    helm:
+      valuesObject:
+        fullnameOverride: argo-workflows
+        # Roles for the ml namespace only, no ClusterRoles
+        singleNamespace: true
+        createAggregateRoles: false
+        # gitops/ml has a smaller Role for the pipeline pods
+        workflow:
+          rbac:
+            create: false
+        controller:
+          clusterWorkflowTemplates:
+            enabled: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+        executor:
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+        server:
+          clusterWorkflowTemplates:
+            enabled: false
+          # No login: the UI is private, and the NetworkPolicy blocks other pods
+          authModes: [server]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+        extraObjects:
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: argo-workflows-server
+            spec:
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: argo-workflows-server
+              policyTypes: [Ingress]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ml
+  {{- include "root.syncPolicy" . | nindent 2 }}
+    # Blocks privileged and hostPath pods, because the UI can create workflows without a login
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ml
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL }}
+    path: gitops/ml
+    targetRevision: {{ .Values.revision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ml
+  {{- include "root.syncPolicy" . | nindent 2 }}
+    # Blocks privileged and hostPath pods, because the UI can create workflows without a login
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: baseline

@@ -40,3 +40,4 @@ jobs:
       # Schema downloads can fail for a short time
       - run: make gitops-check || (sleep 15 && make gitops-check)
       - run: make rules-test
+      - run: make ml-test
