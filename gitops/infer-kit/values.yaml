@@ -1,7 +1,7 @@
 image:
   repository: ghcr.io/berkayildi/infer-kit
   # Tag sha-b942937
-  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  digest: sha256:5c6521a436134bdc92e1e1df4e9e32f57bda8691afc87feb21bab50cb78f2509
 host: infer-kit.example.com
 issuer: letsencrypt-prod
 rateLimit:
