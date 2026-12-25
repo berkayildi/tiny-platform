@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 to 4 are done. The VM is off between tests.
+- Status: Phases 0 to 5 are done. The VM is off between tests.
 
 ---
 
@@ -162,7 +162,22 @@ The [postmortem](docs/postmortems/2026-12-25-full-disk.md) of the full disk dril
 - The first champion is the model in the infer-kit image. The registry keeps the last 3 versions.
 - The steps use the serving image, so training and serving use the same preprocessing code.
 - `make retrain EPOCHS=1 LR=0.1` gives a bad model on purpose, and the gate stops it.
+- One epoch takes about 12.5 minutes on the VM. The pipeline stops after 3 hours, so use at most 12 epochs.
+- The dataset server does not send its intermediate certificate, so `gitops/ml/scripts/` holds a copy.
 - The dataset is [SIDTD](https://github.com/Oriolrt/SIDTD_Dataset), CC BY-SA 2.5. It has only synthetic documents.
+
+Results of the live test on 2026-12-25, 1 epoch for each run:
+
+| Run              | Learning rate | Accuracy | ROC AUC | Gate   | Champion after the run | Duration     |
+| ---------------- | ------------- | -------- | ------- | ------ | ---------------------- | ------------ |
+| Released model   | -             | 0.972    | 0.9998  | -      | Released model         | -            |
+| Good run         | 1e-5          | 0.986    | 0.9999  | Passed | Good run               | 19 min 25 s  |
+| Bad run          | 0.1           | 0.531    | 0.482   | Failed | Good run               | 15 min 17 s  |
+
+- The good run made 3 errors on the 213 test images. The released model made 6. The set is small, so this does not prove a better model.
+- The service returned HTTP 200 on all 47 health checks during the 2 runs. The slowest answer took 0.4 seconds.
+- Node memory reached 5.9 GiB of 8 GiB.
+- The first run failed in `fetch` because of the missing certificate. The later steps did not start.
 
 ## Security
 
