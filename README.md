@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 to 3 are done. The VM is off between tests.
+- Status: Phases 0 to 4 are done. The VM is off between tests.
 
 ---
 
@@ -118,7 +118,7 @@ Live test on 2026-12-25, with 6 users for 3 minutes. All `infer-kit` pods were d
 - The short window resolves the alert soon after the errors stop.
 - The alerts of the monitoring chart stay in the Alertmanager UI and do not go to email.
 
-Live test on 2026-12-25, before `ImagePullFailed` existed. All 6 alerts fired and resolved. Alertmanager sent 14 emails with 0 failures:
+Live test on 2026-12-25, before `ImagePullFailed` existed. All 6 alerts fired and resolved. The [incident drills](#incident-drills) tested `ImagePullFailed`. Alertmanager sent 14 emails with 0 failures:
 
 | Alert             | Drill                                                                |
 | ----------------- | -------------------------------------------------------------------- |
@@ -131,7 +131,17 @@ Live test on 2026-12-25, before `ImagePullFailed` existed. All 6 alerts fired an
 
 ## Incident drills
 
-[docs/drills.md](docs/drills.md) has the steps for 3 drills: OOM, bad image and full disk. `make drill-oom` and `make drill-disk` break the live platform on purpose.
+`make drill-oom` and `make drill-disk` break the live platform on purpose. [docs/drills.md](docs/drills.md) has the steps and the results.
+
+Live test on 2026-12-25:
+
+| Drill     | Result                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| OOM       | About 12 seconds down. `PodRestarted` fired and the container restarted                             |
+| Bad image | No outage, because the old pod stayed. `ImagePullFailed` fired, and a git revert fixed it           |
+| Full disk | 6 minutes down. The kubelet evicted the service and Prometheus, so the SLO alert came after the recovery |
+
+The [postmortem](docs/postmortems/2026-12-25-full-disk.md) of the full disk drill has the timeline, the root cause and 4 action items.
 
 ## Security
 
@@ -147,7 +157,7 @@ Live test on 2026-12-25, before `ImagePullFailed` existed. All 6 alerts fired an
 
 - The availability SLO does not count `429`, also when the shared limit of 20 open requests rejects a client. The dashboard shows `429` separately.
 - The latency SLO misses requests that a new pod answers before its first scrape, because infer-kit creates the series on the first request.
-- Single node, so no high availability. When the VM is down, no alert can fire.
+- Single node, so no high availability. When the VM or Prometheus is down, no alert can fire.
 
 ## Licence
 

@@ -10,7 +10,8 @@
 
 - Impact at less than 20% free: none yet.
 - Impact at less than 5% free: the kubelet sets `DiskPressure`, evicts pods and rejects new pods.
-- The node is the only node, so an eviction can stop the service and the alerts.
+- The node is the only node, so an eviction can stop the service and the alerts. See the [postmortem](../postmortems/2026-12-25-full-disk.md).
+- A `resolved` email is not a proof. Alertmanager also sends it when Prometheus is down for about 4 minutes.
 
 ## Find the cause
 
@@ -42,4 +43,4 @@
 - `df -h /` shows more than 20% free.
 - `DiskPressure` is `False`. The kubelet waits about 5 minutes before it clears the condition.
 - Every pod runs: `kubectl get pods -A | grep -v Running`.
-- Delete the evicted pod records: `kubectl delete pods -A --field-selector status.phase=Failed`.
+- Delete the evicted pod records: `kubectl delete pods -A --field-selector status.phase=Failed`. Evicted pods with a clean stop show `Completed`.

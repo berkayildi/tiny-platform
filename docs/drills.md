@@ -9,7 +9,19 @@
 ## Summary
 
 - Each drill breaks 1 part, waits for the alert, and uses only the runbook to fix it.
-- Results: not run yet.
+- All 3 drills ran on 2026-12-25. The runbooks led to the cause each time.
+- The full disk drill has a [postmortem](postmortems/2026-12-25-full-disk.md).
+
+## Results
+
+| Drill     | Impact on `/predict`                 | Alert after the start           | Recovery                                  |
+| --------- | ------------------------------------ | ------------------------------- | ----------------------------------------- |
+| OOM       | About 12 s down, 9 failed requests   | `PodRestarted` in about 30 s    | Kubernetes restarted the container        |
+| Bad image | None, 0 failed requests              | `ImagePullFailed` in 2 min 23 s | 8 s after the push of the revert          |
+| Full disk | 6 min 18 s down, about 350 failed    | `NodeDiskLow` in 2 min 24 s     | 5 min 48 s after the file delete          |
+
+- With about 40 requests per minute, 9 failed requests are enough to fire `SLOBurnRateFast` for availability.
+- The bad image drill started while the SLO alerts of the OOM drill were active. The request counts show that it caused no errors.
 
 ## Before a drill
 
@@ -22,7 +34,7 @@
 
 | Drill     | Start                       | Expected alerts                                    | Runbook                                              |
 | --------- | --------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
-| OOM       | `make drill-oom`            | `PodRestarted`. `SLOBurnRateFast` is possible      | [pod-restarted.md](runbooks/pod-restarted.md)        |
+| OOM       | `make drill-oom`            | `PodRestarted` and both SLO burn rate alerts       | [pod-restarted.md](runbooks/pod-restarted.md)        |
 | Bad image | A commit with a bad digest  | `ImagePullFailed`, and no SLO alert                | [image-pull-failed.md](runbooks/image-pull-failed.md)|
 | Full disk | `make drill-disk FREE=17`, then `FREE=3` | `NodeDiskLow`. `SLOBurnRateFast` only if monitoring survives | [node-disk-low.md](runbooks/node-disk-low.md)        |
 
