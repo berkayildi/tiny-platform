@@ -1,4 +1,4 @@
-.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui alerts-ui load-test down kubeconfig
+.PHONY: tf-init tf-check gitops-check rules-test up bootstrap argo-ui grafana-ui alerts-ui load-test ssh drill-oom drill-disk drill-disk-clean down kubeconfig
 
 SHELL := /bin/bash
 TF := infra/terraform
@@ -60,6 +60,20 @@ load-test:
 		&& host=$$(jq -er '.spec.rules[0].host' <<<"$$ingress") \
 		&& insecure=$$(jq '.metadata.annotations["cert-manager.io/cluster-issuer"] == "letsencrypt-staging"' <<<"$$ingress") \
 		&& k6 run -e IMAGE="$$out/forged.jpg" -e HOST="$$host" -e INSECURE="$$insecure" loadtest/predict.js
+
+ssh:
+	./scripts/node-ssh.sh
+
+# The drills break the live platform on purpose, see docs/drills.md
+drill-oom:
+	./scripts/drill.sh oom
+
+# FREE is the percentage of the root disk to leave free
+drill-disk:
+	./scripts/drill.sh disk-fill $(or $(FREE),17)
+
+drill-disk-clean:
+	./scripts/drill.sh disk-clean
 
 down:
 	terraform -chdir=$(TF) destroy

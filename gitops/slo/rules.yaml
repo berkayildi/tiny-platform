@@ -117,6 +117,7 @@ spec:
             notify: email
           annotations:
             summary: The {{ $labels.slo }} SLO of infer-kit spends its error budget 6 times too fast
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/slo-burn-rate.md
             description: "{{ $value | humanizePercentage }} of /predict requests were bad in the last hour."
         # 2x for 6 h spends 50% of the 1 day budget
         - alert: SLOBurnRateSlow
@@ -130,6 +131,7 @@ spec:
             notify: email
           annotations:
             summary: The {{ $labels.slo }} SLO of infer-kit spends its error budget 2 times too fast
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/slo-burn-rate.md
             description: "{{ $value | humanizePercentage }} of /predict requests were bad in the last 6 hours."
     - name: platform-alerts
       rules:
@@ -146,6 +148,7 @@ spec:
             notify: email
           annotations:
             summary: Prometheus gets no metrics from {{ $labels.target }}
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/metrics-missing.md
         # Not increase(), because a node reboot also gives kube-state-metrics a new instance label
         - alert: PodRestarted
           expr: |
@@ -158,6 +161,20 @@ spec:
             notify: email
           annotations:
             summary: Container {{ $labels.container }} restarted in {{ $labels.namespace }}/{{ $labels.pod }}
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/pod-restarted.md
+        # A rollout with a bad image keeps the old pods, so no SLO alert fires
+        - alert: ImagePullFailed
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time({__name__=~"kube_pod_(init_)?container_status_waiting_reason", reason=~"ErrImagePull|ImagePullBackOff|InvalidImageName"}[1m])
+            ) > 0
+          for: 2m
+          labels:
+            severity: warning
+            notify: email
+          annotations:
+            summary: Container {{ $labels.container }} cannot pull its image in {{ $labels.namespace }}/{{ $labels.pod }}
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/image-pull-failed.md
         # Fires before the kubelet evicts pods
         - alert: NodeDiskLow
           expr: node_filesystem_avail_bytes{mountpoint="/", fstype!=""} / node_filesystem_size_bytes{mountpoint="/", fstype!=""} < 0.2
@@ -167,6 +184,7 @@ spec:
             notify: email
           annotations:
             summary: The root disk of {{ $labels.instance }} has {{ $value | humanizePercentage }} free space
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/node-disk-low.md
         - alert: NodeMemoryLow
           expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
           for: 2m
@@ -175,3 +193,4 @@ spec:
             notify: email
           annotations:
             summary: Node {{ $labels.instance }} has {{ $value | humanizePercentage }} memory available
+            runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/node-memory-low.md
