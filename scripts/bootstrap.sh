@@ -113,6 +113,16 @@ certified() {
     and any(.status.conditions[]?; .type == "Ready" and .status == "True")' >/dev/null
 }
 
+# The operator skips Prometheus for good if it starts before the API serves the new CRDs
+restart_blind_operator() {
+  local logs
+  logs="$(kubectl -n monitoring logs deploy/monitoring-operator 2>/dev/null)" || return 0
+  if grep -q 'prometheuses.*not installed in the cluster' <<<"$logs"; then
+    echo "the Prometheus operator started before its CRDs, restarting it"
+    kubectl -n monitoring delete pod -l app=kube-prometheus-stack-operator || true
+  fi
+}
+
 # Staging certificates are not trusted, so skip verification for them only
 curl_args=(-fsS -o /dev/null --max-time 5)
 [[ "$ISSUER" == letsencrypt-staging ]] && curl_args+=(-k)
@@ -124,6 +134,7 @@ for _ in $(seq 60); do
     echo "ready: https://$host/health at $sha"
     exit 0
   fi
+  restart_blind_operator
   echo "waiting for the Applications, the certificate and https://$host/health"
   sleep 10
 done

@@ -9,6 +9,7 @@ configMapGenerator:
   - name: retrain-scripts
     files:
       - scripts/fetch.py
+      - scripts/geant-tls-rsa-1.pem
       - scripts/train.py
       - scripts/evaluate.py
       - scripts/gate.py

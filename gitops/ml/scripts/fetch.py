@@ -2,6 +2,7 @@
 
 import hashlib
 import shutil
+import ssl
 import sys
 import urllib.request
 from pathlib import Path
@@ -21,6 +22,13 @@ def prepare(run: Path) -> None:
         shutil.copyfile(script, run / script.name)
 
 
+def tls_context() -> ssl.SSLContext:
+    """Trust the system CAs and the intermediate that the dataset server does not send."""
+    context = ssl.create_default_context()
+    context.load_verify_locations(Path(__file__).with_name("geant-tls-rsa-1.pem"))
+    return context
+
+
 def fetch(url: str, digest: str, path: Path) -> None:
     """Download to a partial file and move it only after the hash check."""
     if path.is_file() and sha256(path) == digest:
@@ -30,7 +38,10 @@ def fetch(url: str, digest: str, path: Path) -> None:
     partial = path.with_name(f"{path.name}.partial")
     print(f"download {url}", flush=True)
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, partial.open("wb") as f:
+        with (
+            urllib.request.urlopen(url, timeout=60, context=tls_context()) as response,
+            partial.open("wb") as f,
+        ):
             while chunk := response.read(1 << 20):
                 f.write(chunk)
         if (actual := sha256(partial)) != digest:
