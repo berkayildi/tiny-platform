@@ -64,6 +64,7 @@ tests:
               notify: email
             exp_annotations:
               summary: The availability SLO of infer-kit spends its error budget 6 times too fast
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/slo-burn-rate.md
               description: 10% of /predict requests were bad in the last hour.
       - alertname: SLOBurnRateFast
         eval_time: 30m
@@ -88,6 +89,7 @@ tests:
               notify: email
             exp_annotations:
               summary: The latency SLO of infer-kit spends its error budget 2 times too fast
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/slo-burn-rate.md
               description: 15% of /predict requests were bad in the last 6 hours.
   - name: A restart fires, then resolves after 10 minutes
     interval: 1m
@@ -109,6 +111,7 @@ tests:
               notify: email
             exp_annotations:
               summary: Container api restarted in infer-kit/api-1
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/pod-restarted.md
       - alertname: PodRestarted
         eval_time: 20m
         exp_alerts: []
@@ -135,6 +138,7 @@ tests:
               notify: email
             exp_annotations:
               summary: The root disk of node has 10% free space
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/node-disk-low.md
       - alertname: NodeDiskLow
         eval_time: 15m
         exp_alerts: []
@@ -147,6 +151,7 @@ tests:
               notify: email
             exp_annotations:
               summary: Node node has 5% memory available
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/node-memory-low.md
       - alertname: NodeMemoryLow
         eval_time: 15m
         exp_alerts: []
@@ -183,6 +188,7 @@ tests:
               notify: email
             exp_annotations:
               summary: Container api restarted in infer-kit/api-1
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/pod-restarted.md
   - name: A down target and an absent target fire
     interval: 1m
     input_series:
@@ -202,12 +208,14 @@ tests:
               notify: email
             exp_annotations:
               summary: Prometheus gets no metrics from traefik
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/metrics-missing.md
           - exp_labels:
               target: infer-kit
               severity: critical
               notify: email
             exp_annotations:
               summary: Prometheus gets no metrics from infer-kit
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/metrics-missing.md
   - name: A recreated StatefulSet pod with a new uid does not fire
     interval: 1m
     input_series:
@@ -219,3 +227,47 @@ tests:
       - alertname: PodRestarted
         eval_time: 8m
         exp_alerts: []
+  - name: A failed image pull fires when the reason changes, then resolves
+    interval: 15s
+    input_series:
+      - series: kube_pod_container_status_waiting_reason{namespace="infer-kit", pod="api-2", container="api", reason="ErrImagePull"}
+        values: 1x4 stale _x3 1x4 stale
+      - series: kube_pod_container_status_waiting_reason{namespace="infer-kit", pod="api-2", container="api", reason="ImagePullBackOff"}
+        values: _x5 1x3 stale _x4 1x4 stale
+    alert_rule_test:
+      - alertname: ImagePullFailed
+        eval_time: 1m
+        exp_alerts: []
+      - alertname: ImagePullFailed
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              namespace: infer-kit
+              pod: api-2
+              container: api
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: Container api cannot pull its image in infer-kit/api-2
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/image-pull-failed.md
+      - alertname: ImagePullFailed
+        eval_time: 7m
+        exp_alerts: []
+  - name: A failed image pull of an init container fires
+    interval: 15s
+    input_series:
+      - series: kube_pod_init_container_status_waiting_reason{namespace="monitoring", pod="db-0", container="init", reason="ImagePullBackOff"}
+        values: 1x20
+    alert_rule_test:
+      - alertname: ImagePullFailed
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              namespace: monitoring
+              pod: db-0
+              container: init
+              severity: warning
+              notify: email
+            exp_annotations:
+              summary: Container init cannot pull its image in monitoring/db-0
+              runbook_url: https://github.com/berkayildi/tiny-platform/blob/main/docs/runbooks/image-pull-failed.md

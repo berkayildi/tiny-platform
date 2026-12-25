@@ -1,5 +1,5 @@
 import http from "k6/http";
-import { check } from "k6";
+import { check, sleep } from "k6";
 
 const image = open(__ENV.IMAGE, "b");
 
@@ -20,4 +20,5 @@ export default function () {
     "status is 200": (r) => r.status === 200,
     "label is forged": (r) => r.status === 200 && r.json("label") === "forged",
   });
+  sleep(Number(__ENV.THINK || 0));
 }

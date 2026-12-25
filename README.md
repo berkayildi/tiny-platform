@@ -13,7 +13,7 @@
 - The service is the [infer-kit](https://github.com/berkayildi/infer-kit) forged ID detector.
 - Argo CD installs Traefik, cert-manager, the monitoring stack and the service from `gitops/`.
 - Grafana shows 2 SLOs with their error budgets.
-- Alertmanager sends 6 alerts by email when they fire and when they resolve.
+- Alertmanager sends 7 alerts by email when they fire and when they resolve. Each email links to a [runbook](docs/runbooks/).
 - The VM costs money while it exists. `make down` deletes it.
 
 ## Phases
@@ -48,6 +48,7 @@ make argo-ui    # open the Argo CD UI on localhost:8080
 make grafana-ui # open the SLO dashboard on localhost:3000
 make alerts-ui  # open Alertmanager on localhost:9093
 make load-test  # send traffic for 3 minutes
+make ssh        # open a shell on the node
 make down      # delete every resource
 ```
 
@@ -108,6 +109,7 @@ Live test on 2026-12-25, with 6 users for 3 minutes. All `infer-kit` pods were d
 | `SLOBurnRateSlow` | An SLO burns its budget at 2x over 6 hours and over 30 minutes    | warning  |
 | `MetricsMissing`  | Prometheus gets no metrics from a needed target for 5 minutes     | critical |
 | `PodRestarted`    | A container restarted in the last 10 minutes                      | warning  |
+| `ImagePullFailed` | A container cannot pull its image for 2 minutes                   | warning  |
 | `NodeDiskLow`     | The root disk has less than 20% free space for 2 minutes          | warning  |
 | `NodeMemoryLow`   | The node has less than 10% memory available for 2 minutes         | warning  |
 
@@ -116,7 +118,7 @@ Live test on 2026-12-25, with 6 users for 3 minutes. All `infer-kit` pods were d
 - The short window resolves the alert soon after the errors stop.
 - The alerts of the monitoring chart stay in the Alertmanager UI and do not go to email.
 
-Live test on 2026-12-25. All 6 alerts fired and resolved. Alertmanager sent 14 emails with 0 failures:
+Live test on 2026-12-25, before `ImagePullFailed` existed. All 6 alerts fired and resolved. Alertmanager sent 14 emails with 0 failures:
 
 | Alert             | Drill                                                                |
 | ----------------- | -------------------------------------------------------------------- |
@@ -126,6 +128,10 @@ Live test on 2026-12-25. All 6 alerts fired and resolved. Alertmanager sent 14 e
 | `PodRestarted`    | The Grafana process was killed on the node                           |
 | `NodeDiskLow`     | A temporary file left 17% of the root disk free                      |
 | `NodeMemoryLow`   | A temporary process left about 450 MB of memory available            |
+
+## Incident drills
+
+[docs/drills.md](docs/drills.md) has the steps for 3 drills: OOM, bad image and full disk. `make drill-oom` and `make drill-disk` break the live platform on purpose.
 
 ## Security
 
