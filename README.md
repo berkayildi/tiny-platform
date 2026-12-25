@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0, 1 and 2 are done. The VM is off between tests.
+- Status: Phases 0 to 3 are done. The VM is off between tests.
 
 ---
 
@@ -115,6 +115,17 @@ Live test on 2026-12-25, with 6 users for 3 minutes. All `infer-kit` pods were d
 - The burn rate alerts need at least 50 requests in the long window.
 - The short window resolves the alert soon after the errors stop.
 - The alerts of the monitoring chart stay in the Alertmanager UI and do not go to email.
+
+Live test on 2026-12-25. All 6 alerts fired and resolved. Alertmanager sent 14 emails with 0 failures:
+
+| Alert             | Drill                                                                |
+| ----------------- | -------------------------------------------------------------------- |
+| `SLOBurnRateFast` | All `infer-kit` pods deleted during the load test, 21% bad responses |
+| `SLOBurnRateSlow` | The same load test, for both SLOs                                    |
+| `MetricsMissing`  | A NetworkPolicy blocked the `infer-kit` scrape, `/health` stayed up  |
+| `PodRestarted`    | The Grafana process was killed on the node                           |
+| `NodeDiskLow`     | A temporary file left 17% of the root disk free                      |
+| `NodeMemoryLow`   | A temporary process left about 450 MB of memory available            |
 
 ## Security
 
