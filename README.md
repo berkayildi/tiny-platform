@@ -3,7 +3,7 @@
 > A single-node k3s platform on Google Cloud that runs an ML service with GitOps, SLO alerts, runbooks and an ML workflow pipeline.
 
 - Last update: 2026-12-25
-- Status: Phases 0 to 5 are done. The VM is off between tests.
+- Status: All phases are done. The VM is off between tests.
 
 ---
 
@@ -15,7 +15,7 @@
 - Grafana shows 2 SLOs with their error budgets.
 - Alertmanager sends 7 alerts by email when they fire and when they resolve. Each email links to a [runbook](docs/runbooks/).
 - Argo Workflows retrains the model. A quality gate decides if the new model is registered.
-- The VM costs money while it exists. `make down` deletes it.
+- All live tests together took 6.6 VM hours and cost less than 2 USD at list price. `make down` deletes the VM.
 
 ## Phases
 
@@ -28,6 +28,31 @@
 | 4     | Incident drills | 3 failure drills, 1 runbook for each alert, and 1 postmortem           |
 | 5     | ML workflow     | Argo Workflows retrains and evaluates the model behind a quality gate  |
 | 6     | Write-up        | Results, alert history and cost in this README                         |
+
+## Results
+
+| Area            | Live result                                                                          |
+| --------------- | ------------------------------------------------------------------------------------ |
+| GitOps          | A push to git deploys the platform. A revert fixed a bad image in 8 seconds           |
+| Scaling         | The HPA scaled from 1 to 3 pods in less than 1 minute. The p95 fell from 2.4 s to 1 s |
+| Alerts          | All 7 alerts fired in a drill. 28 emails, 0 failures                                 |
+| Incidents       | OOM 12 seconds down, bad image 0 failed requests, full disk 6 minutes down           |
+| ML workflow     | The gate passed a good model and stopped a bad model                                 |
+
+### Alert history
+
+All drills ran on 2026-12-25:
+
+| Test            | Alerts that fired                                                                                               | Emails | Failed |
+| --------------- | --------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| Alert test      | `SLOBurnRateFast`, `SLOBurnRateSlow`, `MetricsMissing`, `PodRestarted`, `NodeDiskLow`, `NodeMemoryLow`           | 14     | 0      |
+| Incident drills | `PodRestarted`, `SLOBurnRateFast`, `SLOBurnRateSlow`, `ImagePullFailed`, `NodeDiskLow`                           | 14     | 0      |
+
+### Cost
+
+- The VM existed 6 times, for 6 hours and 35 minutes in total. The time comes from the Google Cloud audit log.
+- The list price is less than 0.25 USD per hour for the VM, the disk and the IP address. The total is less than 2 USD.
+- This is an upper limit, not a bill. It uses the price of a larger VM, `e2-standard-4`, in the most expensive region.
 
 ## Requirements
 
